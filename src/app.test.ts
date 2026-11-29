@@ -171,7 +171,10 @@ test("returns 502 when a service is down", async () => {
 
     const response = await fetch(`${base}/api/auth/me`);
     expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ error: "Upstream unavailable" });
+    expect(await response.json()).toEqual({
+        error: "Upstream unavailable",
+        code: "upstream_unavailable",
+    });
     const failed = logs.find(
         (line) => line.message === "upstream request failed",
     );
@@ -193,6 +196,10 @@ test("rate limits per client", async () => {
     expect((await fetch(`${base}/api/auth/me`)).status).toBe(200);
     const limited = await fetch(`${base}/api/auth/me`);
     expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({
+        error: "Too many requests",
+        code: "rate_limited",
+    });
     expect(limited.headers.get("x-request-id")).toBeTruthy();
     const warning = logs.find((line) => line.message === "rate limited");
     expect(warning).toMatchObject({
@@ -232,6 +239,10 @@ test("access line has no upstream for unrouted paths, and 404 gets a request id"
     const response = await fetch(`${base}/nowhere`);
 
     expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+        error: "Not found",
+        code: "not_found",
+    });
     expect(response.headers.get("x-request-id")).toBeTruthy();
     expect(logs[0]).toMatchObject({ path: "/nowhere", status: 404 });
     expect(logs[0]).not.toHaveProperty("upstream");
