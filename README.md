@@ -57,9 +57,11 @@ cd ../Blob_frontend && docker compose up -d --build  # :5173, open this one
 | `/api/auth/<path>` | Forwarded to `AUTH_URL/<path>` with the same method, query, body and headers. |
 | `/api/blob/<path>` | Forwarded to `BLOB_URL/<path>`. Uploads are streamed, not buffered. |
 | `OPTIONS` on a routed path | `204` with CORS headers, answered by the gateway. |
-| Anything else | `404 { error: "Not found" }` |
-| Over `RATE_LIMIT` | `429 { error: "Too many requests" }` |
-| Service unreachable | `502 { error: "Upstream unavailable" }`, details in the log. |
+| Anything else | `404 { error: "Not found", code: "not_found" }` |
+| Over `RATE_LIMIT` | `429 { error: "Too many requests", code: "rate_limited" }` |
+| Service unreachable | `502 { error: "Upstream unavailable", code: "upstream_unavailable" }`, details in the log. |
+
+`error` is English text for people reading responses and logs; `code` is a stable identifier the frontend maps to text in the user's language. Codes never change meaning; new failure kinds get new codes.
 
 On the way in it removes connection headers and sets:
 

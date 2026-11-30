@@ -117,7 +117,7 @@ export function createGateway(config: GatewayConfig) {
     ): Promise<Response> {
         if (pathname === "/health") return json({ status: "ok" }, 200);
 
-        if (!match) return json({ error: "Not found" }, 404);
+        if (!match) return json({ error: "Not found", code: "not_found" }, 404);
 
         // Preflights are answered here and never reach the services.
         if (request.method === "OPTIONS") {
@@ -126,7 +126,10 @@ export function createGateway(config: GatewayConfig) {
 
         if (!allow(clientIp)) {
             config.log.warn("rate limited", { requestId, clientIp });
-            return json({ error: "Too many requests" }, 429);
+            return json(
+                { error: "Too many requests", code: "rate_limited" },
+                429,
+            );
         }
 
         try {
@@ -143,7 +146,10 @@ export function createGateway(config: GatewayConfig) {
                 upstream: match.name,
                 error: String(error),
             });
-            return json({ error: "Upstream unavailable" }, 502);
+            return json(
+                { error: "Upstream unavailable", code: "upstream_unavailable" },
+                502,
+            );
         }
     }
 
