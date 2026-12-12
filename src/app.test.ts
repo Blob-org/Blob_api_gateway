@@ -345,6 +345,46 @@ test("with trustProxy, rate limits by the last X-Forwarded-For entry and forward
     expect((await get("1.2.3.4, 10.0.0.1")).status).toBe(429);
 });
 
+test("a trusted proxy's non-IP last entry falls back to the connecting address", async () => {
+    const { base } = setup({
+        rateLimit: { limit: 1, windowMs: 60_000 },
+        trustProxy: true,
+    });
+    const get = (forwardedFor: string) =>
+        fetch(`${base}/api/auth/me`, {
+            headers: { "X-Forwarded-For": forwardedFor },
+        });
+
+    const first = await get("1.2.3.4, garbage");
+    expect(first.status).toBe(200);
+    expect((await first.json()).headers["x-forwarded-for"]).toMatch(
+        /^1\.2\.3\.4, garbage, /,
+    );
+    // Same bucket: the connecting address, not the garbage.
+    expect((await get("1.2.3.4, other-garbage")).status).toBe(429);
+});
+
+test("X-Forwarded-For from an address outside the trusted list is ignored and appended to", async () => {
+    // The test client connects from loopback, which this list leaves out,
+    // like a client reaching an exposed gateway from the internet.
+    const { base } = setup({
+        rateLimit: { limit: 1, windowMs: 60_000 },
+        trustProxy: "10.0.0.0/8",
+    });
+    const get = (forwardedFor: string) =>
+        fetch(`${base}/api/auth/me`, {
+            headers: { "X-Forwarded-For": forwardedFor },
+        });
+
+    const first = await get("10.0.0.1");
+    expect(first.status).toBe(200);
+    const forwarded = (await first.json()).headers["x-forwarded-for"];
+    expect(forwarded).toMatch(/^10\.0\.0\.1, /);
+    expect(forwarded).not.toBe("10.0.0.1");
+    // A different spoofed address doesn't get a fresh budget.
+    expect((await get("10.0.0.2")).status).toBe(429);
+});
+
 test("without trustProxy, X-Forwarded-For doesn't change the rate limit key", async () => {
     const { base } = setup({ rateLimit: { limit: 1, windowMs: 60_000 } });
     const get = (forwardedFor: string) =>

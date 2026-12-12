@@ -36,7 +36,7 @@ bun run dev   # http://localhost:8080, expects auth on :4000 and blob on :3000
 | `CORS_ORIGIN` | `http://localhost:5173` | Browser frontend allowed to call the API with cookies. |
 | `RATE_LIMIT` | `300` | Requests per minute per client IP. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; lower levels are dropped. See [Logging](#logging). |
-| `TRUST_PROXY` | `false` | `true` when requests arrive through blob_frontend's server (compose sets it). The client IP is then the last `X-Forwarded-For` entry instead of the connecting address. |
+| `TRUST_PROXY` | `false` | Which connecting addresses may set the client IP with `X-Forwarded-For`. `true` trusts loopback and private addresses (127/8, 10/8, 172.16/12, 192.168/16, ::1, fc00::/7; not link-local or CGNAT), which covers blob_frontend's server in Compose (compose sets it). A comma-separated list of addresses and CIDR ranges, such as `10.0.1.15,172.18.0.0/16`, trusts only those; use it in production. From a trusted address the client IP is the last `X-Forwarded-For` entry; from anyone else the header is ignored and the connecting address is appended. A malformed value stops startup. |
 
 ### Run with Docker
 
@@ -65,7 +65,7 @@ cd ../Blob_frontend && docker compose up -d --build  # :5173, open this one
 
 On the way in it removes connection headers and sets:
 
-- `X-Forwarded-For`: the last entry is always the real client. Without `TRUST_PROXY`, the connecting address is appended. With it, the chain from blob_frontend (which already ends with the browser's address) is passed on unchanged. auth_service with `TRUST_PROXY=true` rate limits logins on that last entry.
+- `X-Forwarded-For`: the last entry is always the real client. When the connecting address isn't a trusted proxy (see `TRUST_PROXY`), it is appended. When it is, the chain from blob_frontend (which already ends with the browser's address) is passed on unchanged. auth_service, which trusts the gateway's address, rate limits logins on that last entry.
 - `X-Forwarded-Host`, `X-Forwarded-Proto`.
 - `X-Request-Id`: kept if the client sent a valid one (`[A-Za-z0-9._-]`, 1–128 characters), otherwise a new UUID. It is also returned on every response (including 404, 429, 502 and preflights) and appears on every log line, so one request can be followed across services.
 
@@ -73,7 +73,7 @@ On the way out it passes the status, body and every `Set-Cookie` header through,
 
 The browser never calls the gateway directly: blob_frontend forwards `/api/*` from its own address, so auth_service's `SameSite=Strict` refresh cookie is first-party on whatever host the app is opened with. CORS here only matters for tools that call `:8080` directly.
 
-`TRUST_PROXY=true` means anyone who can reach `:8080` directly can choose their own rate-limit key with `X-Forwarded-For`. That's fine locally; in production, don't expose the gateway's port, so only blob_frontend can reach it.
+`X-Forwarded-For` is only believed from a trusted address, so a client whose connection arrives from a public address can't choose its own rate-limit key. Docker's port publishing can make outside connections appear to come from the bridge's private address, which `true` trusts, so that alone isn't enough. In production, still don't expose the gateway's port, and set `TRUST_PROXY` to blob_frontend's addresses rather than `true`, so nothing else on the private network is trusted either.
 
 ```bash
 curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json' \

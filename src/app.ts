@@ -1,5 +1,6 @@
 import { createLogger } from "./log";
 import { createGateway, type GatewayConfig } from "./proxy";
+import { parseTrustProxy } from "./trustedProxy";
 
 export type GatewayOptions = Partial<GatewayConfig> & { port?: number };
 
@@ -17,7 +18,7 @@ export function startGateway(options: GatewayOptions = {}) {
             limit: Number(env.RATE_LIMIT ?? 300),
             windowMs: 60_000,
         },
-        trustProxy: options.trustProxy ?? env.TRUST_PROXY === "true",
+        trustProxy: options.trustProxy ?? parseTrustProxy(env.TRUST_PROXY),
         log,
     });
 
