@@ -1,5 +1,10 @@
 import type { Logger } from "./log";
 import { createRateLimiter } from "./rateLimit";
+import {
+    createProxyCheck,
+    lastForwardedIp,
+    type TrustProxy,
+} from "./trustedProxy";
 
 export type GatewayConfig = {
     // Path prefix -> upstream base URL, e.g. { "/api/auth": "http://auth:4000" }.
@@ -7,8 +12,9 @@ export type GatewayConfig = {
     // The browser frontend allowed to call the API with cookies.
     corsOrigin: string;
     rateLimit: { limit: number; windowMs: number };
-    // Only behind a proxy that appends X-Forwarded-For, such as blob_frontend.
-    trustProxy: boolean;
+    // Connecting addresses whose X-Forwarded-For is believed, such as
+    // blob_frontend's server. See trustedProxy.ts.
+    trustProxy: TrustProxy;
     log: Logger;
 };
 
@@ -32,6 +38,7 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
 export function createGateway(config: GatewayConfig) {
     const allow = createRateLimiter(config.rateLimit);
+    const isTrustedProxy = createProxyCheck(config.trustProxy);
     // Longest prefix first, so "/api/auth/x" never matches a shorter "/api".
     const upstreams = Object.entries(config.upstreams).sort(
         ([a], [b]) => b.length - a.length,
@@ -161,16 +168,18 @@ export function createGateway(config: GatewayConfig) {
         const socketIp = server.requestIP(request)?.address ?? "unknown";
         const incoming = request.headers.get("x-forwarded-for");
         // Behind blob_frontend's server, every request comes from that server.
-        // With trustProxy, the client is the last entry it appended, and the
-        // chain goes on unchanged. Otherwise the socket address is the client
-        // and is appended. Either way the last entry is the real client, which
-        // is the one services that trust the gateway (auth_service) read.
-        const trusted = config.trustProxy
-            ? incoming?.split(",").at(-1)?.trim()
+        // When the connecting address is a trusted proxy, the client is the
+        // last entry it appended, and the chain goes on unchanged. Otherwise
+        // the socket address is the client and is appended, so a caller that
+        // reaches the gateway directly can't choose its own address. Either
+        // way the last entry is the real client, which is the one services
+        // that trust the gateway (auth_service) read.
+        const trusted = isTrustedProxy(socketIp)
+            ? lastForwardedIp(incoming)
             : undefined;
         const clientIp = trusted || socketIp;
         const forwardedFor = trusted
-            ? (incoming as string)
+            ? (incoming ?? socketIp)
             : incoming
               ? `${incoming}, ${socketIp}`
               : socketIp;

@@ -14,7 +14,11 @@ services:
       BLOB_URL: http://blob:3000
       CORS_ORIGIN: http://localhost:5173
       # Browsers reach the gateway through blob_frontend's server, which
-      # appends the browser's address to X-Forwarded-For.
+      # appends the browser's address to X-Forwarded-For. "true" trusts
+      # private addresses, and connections to the published port can
+      # arrive from Docker's bridge address, so anyone who can reach :8080
+      # can still pick their own rate-limit key. Local use only; in
+      # production list blob_frontend's addresses and don't publish 8080.
       TRUST_PROXY: "true"
       LOG_LEVEL: info
     logging:
